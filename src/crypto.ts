@@ -143,7 +143,8 @@ export interface TotpResult {
 }
 
 /**
- * Codes are generated on the server only. The raw secret never reaches a browser.
+ * Codes are generated on the server only. The raw secret is never part of a
+ * rendered page; it leaves the server only through the explicit reveal route.
  */
 export function generateTotp(
   secretBase32: string,
@@ -182,6 +183,19 @@ export function verifyTotp(
 
 export function generateSecret(bytes = 20): string {
   return base32Encode(randomBytes(bytes));
+}
+
+/**
+ * Display form of a base32 secret: blocks of four. Copy actions strip the
+ * spaces again, so the value that lands on the clipboard stays pasteable.
+ */
+export function groupSecret(secret: string, size = 4): string {
+  const clean = secret.replace(/\s+/g, "").toUpperCase();
+  const blocks: string[] = [];
+  for (let index = 0; index < clean.length; index += size) {
+    blocks.push(clean.slice(index, index + size));
+  }
+  return blocks.join(" ");
 }
 
 // -------------------------------------------------------------- otpauth uris

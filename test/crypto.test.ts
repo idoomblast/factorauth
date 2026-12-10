@@ -7,6 +7,7 @@ import {
   encryptSecret,
   secretFingerprint,
   generateTotp,
+  groupSecret,
   parseOtpauthUri,
   verifyTotp,
 } from "../src/crypto.ts";
@@ -147,5 +148,25 @@ describe("otpauth", () => {
     expect(() => parseOtpauthUri("https://example.com")).toThrow();
     expect(() => parseOtpauthUri("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP")).toThrow();
     expect(() => parseOtpauthUri("otpauth://totp/x?secret=notbase321")).toThrow();
+  });
+});
+
+describe("secret display grouping", () => {
+  test("splits into blocks of four", () => {
+    expect(groupSecret("JBSWY3DPEHPK3PXP")).toBe("JBSW Y3DP EHPK 3PXP");
+  });
+
+  test("keeps a trailing partial block", () => {
+    expect(groupSecret("ABCDEFGHIJ")).toBe("ABCD EFGH IJ");
+  });
+
+  test("normalizes case and existing spaces so copy can strip them", () => {
+    const grouped = groupSecret("jbsw y3dp ehpk 3pxp");
+    expect(grouped).toBe("JBSW Y3DP EHPK 3PXP");
+    expect(grouped.replace(/\s+/g, "")).toBe("JBSWY3DPEHPK3PXP");
+  });
+
+  test("leaves an empty secret empty", () => {
+    expect(groupSecret("")).toBe("");
   });
 });

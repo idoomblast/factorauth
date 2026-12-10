@@ -114,7 +114,7 @@ export function EntryFormPage(props: {
             placeholder="JBSWY3DPEHPK3PXP"
             id="f-secret"
           />
-          <small class="hint">Base32. Disimpan terenkripsi, tidak pernah dikirim balik ke browser.</small>
+          <small class="hint">Base32. Disimpan terenkripsi, hanya dikirim balik saat kamu minta lihat.</small>
         </label>
         <div class="grid-3">
           <label class="field">

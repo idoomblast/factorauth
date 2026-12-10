@@ -1,7 +1,186 @@
-// Vault live codes. Secrets never leave the server; this file only paints the
-// digits it is given and asks again when a window rolls over.
+// Vault live codes and the on-demand secret dialog. This file paints digits it
+// is given and, when asked, fetches one seed at a time for the reveal modal.
 (() => {
   const list = document.getElementById("vault-list");
+
+  // ---------------------------------------------------------------- clipboard
+  const status = document.getElementById("copy-status");
+  const announce = (message) => {
+    if (!status) return;
+    status.textContent = "";
+    requestAnimationFrame(() => {
+      status.textContent = message;
+    });
+  };
+
+  const copyText = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Older browsers and plain http: fall back to a throwaway textarea.
+    }
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    field.remove();
+    return ok;
+  };
+
+  // ------------------------------------------------------------ secret reveal
+  // The seed is fetched only when asked for, one entry at a time, and the
+  // dialog body is wiped on close so the plaintext does not linger in the DOM.
+  const dialog = document.getElementById("secret-dialog");
+  const dialogTitle = document.getElementById("secret-dialog-title");
+  const dialogSub = document.getElementById("secret-dialog-sub");
+  const dialogBody = document.getElementById("secret-dialog-body");
+  const dialogError = document.getElementById("secret-dialog-error");
+  const dialogPage = document.getElementById("secret-dialog-page");
+
+  const resetDialog = () => {
+    if (dialogBody) dialogBody.textContent = "";
+    if (dialogError) {
+      dialogError.hidden = true;
+      dialogError.textContent = "";
+    }
+  };
+
+  const renderSecret = (data) => {
+    if (!dialogBody) return;
+    dialogBody.textContent = "";
+
+    const field = document.createElement("label");
+    field.className = "field";
+    const caption = document.createElement("span");
+    caption.textContent = "Secret (base32)";
+    const input = document.createElement("textarea");
+    input.rows = 2;
+    input.className = "mono";
+    input.readOnly = true;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.value = data.secret;
+    field.append(caption, input);
+
+    const row = document.createElement("div");
+    row.className = "row wrap";
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "btn btn-ghost";
+    copyButton.textContent = "Salin secret";
+    copyButton.addEventListener("click", async () => {
+      // Display groups are cosmetic; the clipboard gets the bare base32.
+      if (await copyText(data.secret.replace(/\s+/g, ""))) {
+        announce("Secret disalin ke clipboard.");
+        copyButton.textContent = "Tersalin!";
+        setTimeout(() => {
+          copyButton.textContent = "Salin secret";
+        }, 1200);
+      } else {
+        announce("Secret tidak bisa disalin otomatis.");
+        input.select();
+      }
+    });
+
+    const copyUri = document.createElement("button");
+    copyUri.type = "button";
+    copyUri.className = "btn btn-ghost";
+    copyUri.textContent = "Salin URI otpauth";
+    copyUri.addEventListener("click", async () => {
+      if (await copyText(data.otpauth)) {
+        announce("URI otpauth disalin ke clipboard.");
+        copyUri.textContent = "Tersalin!";
+        setTimeout(() => {
+          copyUri.textContent = "Salin URI otpauth";
+        }, 1200);
+      } else {
+        announce("URI tidak bisa disalin otomatis.");
+      }
+    });
+
+    row.append(copyButton, copyUri);
+    const hint = document.createElement("small");
+    hint.className = "hint";
+    hint.textContent = "Spasi hanya untuk memudahkan membaca. Yang disalin selalu tanpa spasi.";
+
+    dialogBody.append(field, row, hint);
+  };
+
+  const openSecret = async (id, name) => {
+    if (!dialog || !dialogBody) return;
+    resetDialog();
+    if (dialogTitle) dialogTitle.textContent = name ? `Secret ${name}` : "Secret";
+    if (dialogSub) dialogSub.textContent = "";
+    if (dialogPage) dialogPage.setAttribute("href", `/entries/${encodeURIComponent(id)}/secret`);
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      window.location.href = `/entries/${encodeURIComponent(id)}/secret`;
+      return;
+    }
+    dialogBody.textContent = "";
+    const loading = document.createElement("p");
+    loading.className = "muted small";
+    loading.textContent = "Memuat…";
+    dialogBody.append(loading);
+
+    try {
+      const response = await fetch(`/api/entries/${encodeURIComponent(id)}/secret`, {
+        headers: { accept: "application/json" },
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const reason =
+          response.status === 422
+            ? "Secret kunci ini tidak bisa didekripsi dengan kunci enkripsi yang sedang dipakai."
+            : "Secret tidak bisa dimuat. Coba lagi.";
+        throw new Error(reason);
+      }
+      const data = await response.json();
+      if (dialogSub) {
+        dialogSub.textContent = `${data.algo} · ${data.digits} digit · ${data.period}s`;
+      }
+      renderSecret(data);
+    } catch (error) {
+      dialogBody.textContent = "";
+      if (dialogError) {
+        dialogError.hidden = false;
+        dialogError.textContent =
+          error instanceof Error ? error.message : "Secret tidak bisa dimuat. Coba lagi.";
+      }
+    }
+  };
+
+  if (dialog) {
+    document.addEventListener("click", (event) => {
+      const trigger = event.target.closest?.("[data-reveal]");
+      if (trigger) {
+        const menu = trigger.closest("details.entry-menu");
+        if (menu) menu.open = false;
+        openSecret(trigger.dataset.reveal, trigger.dataset.name);
+        return;
+      }
+      if (event.target.closest?.("[data-secret-close]")) {
+        dialog.close();
+        return;
+      }
+      // A click on the backdrop lands on the dialog element itself.
+      if (event.target === dialog) dialog.close();
+    });
+
+    dialog.addEventListener("close", resetDialog);
+  }
+
   if (!list) {
     return;
   }
@@ -94,39 +273,6 @@
   };
 
   setInterval(tick, TICK_MS);
-
-  const status = document.getElementById("copy-status");
-  const announce = (message) => {
-    if (!status) return;
-    status.textContent = "";
-    requestAnimationFrame(() => {
-      status.textContent = message;
-    });
-  };
-
-  const copyText = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Older browsers and plain http: fall back to a throwaway textarea.
-    }
-    const field = document.createElement("textarea");
-    field.value = text;
-    field.setAttribute("readonly", "");
-    field.style.position = "fixed";
-    field.style.opacity = "0";
-    document.body.appendChild(field);
-    field.select();
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } catch {
-      ok = false;
-    }
-    field.remove();
-    return ok;
-  };
 
   list.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-copy]");

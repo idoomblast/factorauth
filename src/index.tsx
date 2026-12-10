@@ -22,11 +22,13 @@ import {
 } from "./auth.ts";
 import { config, execute, query, queryOne, withTransaction } from "./db.ts";
 import {
+  buildOtpauthUri,
   decryptSecret,
   encryptSecret,
   entryDedupeKey,
   entryIdentity,
   generateTotp,
+  groupSecret,
   secretFingerprint,
   type TotpAlgorithm,
 } from "./crypto.ts";
@@ -43,6 +45,7 @@ import { buildVaultFilter, pageWindow } from "./vault-query.ts";
 import { LoginPage, RegisterPage } from "./views/auth-pages.tsx";
 import { EntryFormPage, type EntryFormValues } from "./views/entry-form.tsx";
 import { VaultPage, type VaultEntryView } from "./views/vault.tsx";
+import { SecretPage } from "./views/secret.tsx";
 import {
   ImportPreviewPage,
   ImportUploadPage,
@@ -455,6 +458,88 @@ app.get("/api/codes", async (c) => {
       digits: entry.digits,
     })),
   });
+});
+
+// ------------------------------------------------------------------- secret
+
+/**
+ * Reveal is on demand, one entry at a time: the vault page itself never carries
+ * a plaintext seed, so a page dump or a cached HTML snapshot stays useless.
+ */
+function secretPayload(row: EntryRow): { secret: string; otpauth: string } | null {
+  try {
+    const secret = decryptSecret(config.encryptionKey, Buffer.from(row.secret_enc));
+    const otpauth = buildOtpauthUri({
+      label: row.label,
+      issuer: row.issuer,
+      account: row.account,
+      secret,
+      algorithm: row.algo as TotpAlgorithm,
+      digits: Number(row.digits),
+      period: Number(row.period),
+    });
+    return { secret: groupSecret(secret), otpauth };
+  } catch {
+    return null;
+  }
+}
+
+app.get("/api/entries/:id/secret", async (c) => {
+  const user = c.get("user");
+  if (!user) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const row = await getEntry(user.userId, id);
+  if (!row) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const payload = secretPayload(row);
+  if (!payload) {
+    return c.json({ error: "undecryptable" }, 422);
+  }
+  return c.json({
+    id: row.id,
+    label: row.label,
+    issuer: row.issuer,
+    account: row.account,
+    algo: row.algo,
+    digits: Number(row.digits),
+    period: Number(row.period),
+    ...payload,
+  });
+});
+
+app.get("/entries/:id/secret", async (c) => {
+  const user = c.get("user");
+  if (!user) {
+    return safeRedirect(c, "/login");
+  }
+  const row = await getEntry(user.userId, Number(c.req.param("id")));
+  if (!row) {
+    return c.notFound();
+  }
+  const payload = secretPayload(row);
+  return c.html(
+    <SecretPage
+      user={user}
+      csrf={user.csrf}
+      entry={{
+        id: row.id,
+        label: row.label,
+        issuer: row.issuer,
+        account: row.account,
+        algo: row.algo,
+        digits: Number(row.digits),
+        period: Number(row.period),
+      }}
+      secret={payload?.secret ?? null}
+      otpauth={payload?.otpauth ?? null}
+    />,
+  );
 });
 
 // ------------------------------------------------------------------- create

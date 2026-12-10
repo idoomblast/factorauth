@@ -238,6 +238,15 @@ export function VaultPage(props: {
                     <IconMore />
                   </summary>
                   <div class="menu-panel">
+                    <button
+                      type="button"
+                      class="menu-item"
+                      data-reveal={entry.id}
+                      data-name={name}
+                      aria-label={`Lihat secret ${name}`}
+                    >
+                      Lihat secret
+                    </button>
                     <a class="menu-item" href={`/entries/${entry.id}/edit`} aria-label={`Edit ${name}`}>
                       Edit
                     </a>
@@ -287,6 +296,29 @@ export function VaultPage(props: {
       ) : null}
 
       <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
+
+      <dialog id="secret-dialog" class="secret-dialog" aria-labelledby="secret-dialog-title">
+        <div class="secret-dialog-head">
+          <h2 id="secret-dialog-title">Secret</h2>
+          <button type="button" class="secret-dialog-close" data-secret-close aria-label="Tutup">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        <p class="muted small secret-dialog-sub" id="secret-dialog-sub"></p>
+        <div class="secret-dialog-body" id="secret-dialog-body">
+          <p class="muted small">Memuat…</p>
+        </div>
+        <p class="alert alert-error secret-dialog-error" id="secret-dialog-error" role="alert" hidden></p>
+        <div class="secret-dialog-foot">
+          <a href="#" class="btn btn-ghost" id="secret-dialog-page">
+            Buka halaman secret
+          </a>
+          <button type="button" class="btn btn-primary" data-secret-close>
+            Tutup
+          </button>
+        </div>
+      </dialog>
+
       <script src="/app.js" defer></script>
     </Layout>
   );
